@@ -26,10 +26,16 @@ def checkpoint_path(env, stream):
     return f"/Volumes/{CATALOG}/{check_env(env)}_ops/checkpoints/{stream}"
 
 
+def inside_databricks():
+    """True in a Databricks job or notebook, False on a laptop."""
+    return "CITIBIKE_IN_DATABRICKS" in os.environ or "DATABRICKS_RUNTIME_VERSION" in os.environ
+
+
 def get_spark():
     """Use the ready session inside Databricks. On a laptop, connect to Databricks."""
-    from databricks.connect import DatabricksSession
+    if inside_databricks():
+        from pyspark.sql import SparkSession
+        return SparkSession.builder.getOrCreate()
 
-    if "DATABRICKS_RUNTIME_VERSION" in os.environ:
-        return DatabricksSession.builder.getOrCreate()
+    from databricks.connect import DatabricksSession
     return DatabricksSession.builder.profile("citibike").serverless(True).getOrCreate()

@@ -1,9 +1,12 @@
 bundle:
   name: citibike-etl
 
+include:
+  - resources/*.yml
+
 targets:
   dev:
     mode: development
     default: true
     workspace:
-      host: https://<https://dbc-408f9c5e-aafd.cloud.databricks.com/>
+      host: https://dbc-408f9c5e-aafd.cloud.databricks.com

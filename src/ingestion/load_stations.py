@@ -1,14 +1,13 @@
 """Load the newest station_information file into PostgreSQL (Lakebase).
 
 Example:
-python -m src.ingestion.load_stations --host <host> --user <your databricks email>
+python -m src.ingestion.load_stations --data data
 """
 import argparse
-import getpass
 import json
 from pathlib import Path
 
-import psycopg
+from src.common.postgres import connect_to_postgres
 
 COLUMNS = ["station_id", "short_name", "name", "capacity", "lat", "lon", "region_id"]
 
@@ -55,24 +54,13 @@ def load_stations(connection, rows):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--host", required=True)
-    parser.add_argument("--user", required=True)
     parser.add_argument("--data", default="data")
     args = parser.parse_args()
 
     file_path = newest_file(args.data)
     rows = read_stations(file_path)
     print(f"read {len(rows)} stations from {file_path}")
-
-    # The token is typed here and never saved in any file
-    token = getpass.getpass("Paste the OAuth token (it stays hidden): ").strip()
-    with psycopg.connect(
-        host=args.host,
-        user=args.user,
-        password=token,
-        dbname="databricks_postgres",
-        sslmode="require",
-    ) as connection:
+    with connect_to_postgres() as connection:
         print(f"added or changed {load_stations(connection, rows)} stations")
 
 

@@ -1,0 +1,99 @@
+resources:
+  jobs:
+    citibike_daily:
+      name: citibike_daily
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+
+      # Every day at 7:40 AM India time. In dev, Databricks keeps this paused.
+      schedule:
+        quartz_cron_expression: "0 40 7 * * ?"
+        timezone_id: Asia/Kolkata
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - requests
+              - psycopg[binary]
+              - databricks-sdk>=0.79.0
+              - google-cloud-bigquery
+
+      tasks:
+        # 1. Call the APIs and save raw files in the landing Volume
+        - task_key: ingest_api
+          max_retries: 1
+          environment_key: default
+          spark_python_task:
+            python_file: ../run_task.py
+            parameters:
+              - ${workspace.file_path}
+              - run_ingestion
+              - --month
+              - latest
+              - --output
+              - /Volumes/workspace/${bundle.target}_landing/raw_files
+
+        # 2a. Trips, station status and weather
+        - task_key: bronze
+          depends_on:
+            - task_key: ingest_api
+          environment_key: default
+          spark_python_task:
+            python_file: ../run_task.py
+            parameters: ["${workspace.file_path}", src.transformations.bronze, --env, "${bundle.target}"]
+
+        - task_key: silver
+          depends_on:
+            - task_key: bronze
+          environment_key: default
+          spark_python_task:
+            python_file: ../run_task.py
+            parameters: ["${workspace.file_path}", src.transformations.silver, --env, "${bundle.target}"]
+
+        # 2b. Stations, through PostgreSQL and Auto CDC
+        - task_key: load_stations
+          depends_on:
+            - task_key: ingest_api
+          environment_key: default
+          spark_python_task:
+            python_file: ../run_task.py
+            parameters:
+              - ${workspace.file_path}
+              - src.ingestion.load_stations
+              - --data
+              - /Volumes/workspace/${bundle.target}_landing/raw_files
+
+        - task_key: copy_station_changes
+          depends_on:
+            - task_key: load_stations
+          environment_key: default
+          spark_python_task:
+            python_file: ../run_task.py
+            parameters: ["${workspace.file_path}", src.ingestion.extract_station_changes, --env, "${bundle.target}"]
+
+        - task_key: stations_scd2
+          depends_on:
+            - task_key: copy_station_changes
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.stations_scd2.id}
+
+        # 3. Gold waits for both sides
+        - task_key: gold
+          depends_on:
+            - task_key: silver
+            - task_key: stations_scd2
+          environment_key: default
+          spark_python_task:
+            python_file: ../run_task.py
+            parameters: ["${workspace.file_path}", src.transformations.gold, --env, "${bundle.target}"]
+
+        # 4. Copy gold to BigQuery
+        - task_key: load_bigquery
+          depends_on:
+            - task_key: gold
+          environment_key: default
+          spark_python_task:
+            python_file: ../run_task.py
+            parameters: ["${workspace.file_path}", src.load.to_bigquery, --env, "${bundle.target}"]

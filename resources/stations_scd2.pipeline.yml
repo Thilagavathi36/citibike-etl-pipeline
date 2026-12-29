@@ -1,0 +1,12 @@
+resources:
+  pipelines:
+    stations_scd2:
+      name: citibike_stations_scd2
+      catalog: workspace
+      schema: ${bundle.target}_silver
+      serverless: true
+      configuration:
+        citibike.env: ${bundle.target}
+      libraries:
+        - file:
+            path: ../src/pipelines/stations_scd2.py
